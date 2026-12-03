@@ -2934,7 +2934,7 @@
     return Math.hypot(dx, dy);
   }
 
-  // Pasang petunjuk visual ("🔍 Ketuk untuk perbesar") pada gambar soal
+  // Pasang petunjuk visual ("🔍 Ketuk gambarnya : perbesar") pada gambar soal
   function decorateQuestionImages() {
     document.querySelectorAll('img').forEach(function (img) {
       if (img.closest('#imgZoomModal')) return;
@@ -2956,7 +2956,7 @@
       if (!parent.querySelector('.sd-zoom-badge')) {
         const badgeHint = document.createElement('span');
         badgeHint.className = 'sd-zoom-badge';
-        badgeHint.textContent = '🔍 Ketuk untuk perbesar';
+        badgeHint.textContent = '🔍 Ketuk gambarnya : perbesar';
         badgeHint.style.cssText =
           'position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,0.78);color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;pointer-events:none;z-index:2;';
         parent.appendChild(badgeHint);
