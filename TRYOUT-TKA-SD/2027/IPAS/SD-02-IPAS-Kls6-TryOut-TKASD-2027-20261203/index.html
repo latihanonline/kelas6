@@ -2834,44 +2834,240 @@
     updateTimerUI();
   </script>
 
-  <!-- Tambahkan sekali saja di bagian bawah <body> -->
-<div id="imgZoomModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.88);align-items:center;justify-content:center;padding:12px;">
-  <button type="button" id="closeZoomBtn" aria-label="Tutup" style="position:fixed;top:14px;right:14px;z-index:10000;background:#fff;color:#111;border:none;border-radius:999px;width:38px;height:38px;font-size:20px;font-weight:bold;cursor:pointer;">✕</button>
-  <img id="zoomedImg" src="" alt="Preview diperbesar" style="max-width:96vw;max-height:90vh;width:auto;height:auto;border-radius:8px;object-fit:contain;touch-action:pinch-zoom;" />
+<!-- Tambahkan sekali saja di bagian bawah <body> UNTUK ZOOM GAMBARNYA -->
+<div id="imgZoomModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.92);flex-direction:column;align-items:center;justify-content:center;padding:12px;user-select:none;-webkit-user-select:none;">
+
+  <!-- Bar kontrol atas -->
+  <div style="position:fixed;top:12px;left:12px;right:12px;z-index:10001;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+    <span id="zoomLevelBadge" style="background:rgba(255,255,255,0.16);color:#fff;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;">
+      1.0x
+    </span>
+
+    <div style="display:flex;gap:6px;">
+      <button type="button" id="zoomOutBtn" aria-label="Perkecil" style="background:#fff;color:#0F172A;border:none;border-radius:8px;width:36px;height:36px;font-size:18px;font-weight:700;cursor:pointer;">-</button>
+      <button type="button" id="zoomResetBtn" style="background:#E2E8F0;color:#0F172A;border:none;border-radius:8px;padding:0 10px;height:36px;font-size:12px;font-weight:700;cursor:pointer;">Reset</button>
+      <button type="button" id="zoomInBtn" aria-label="Perbesar" style="background:#fff;color:#0F172A;border:none;border-radius:8px;width:36px;height:36px;font-size:18px;font-weight:700;cursor:pointer;">+</button>
+      <button type="button" id="closeZoomBtn" aria-label="Tutup" style="background:#EF4444;color:#fff;border:none;border-radius:8px;width:36px;height:36px;font-size:18px;font-weight:700;cursor:pointer;">✕</button>
+    </div>
+  </div>
+
+  <!-- Area gambar yang bisa di-pinch dan digeser -->
+  <div id="zoomViewport" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;">
+    <img
+      id="zoomedImg"
+      src=""
+      alt="Gambar diperbesar"
+      draggable="false"
+      style="max-width:96vw;max-height:82vh;width:auto;height:auto;border-radius:8px;object-fit:contain;transform-origin:center center;will-change:transform;touch-action:none;"
+    />
+  </div>
+
+  <!-- Petunjuk singkat di bawah untuk siswa SD -->
+  <div style="position:fixed;bottom:14px;left:16px;right:16px;text-align:center;color:#E2E8F0;font-size:12px;pointer-events:none;">
+    Cubít 2 jari untuk zoom • Geser 1 jari untuk menggeser • Ketuk luar gambar untuk menutup
+  </div>
 </div>
 
 <script>
 (function () {
   const modal = document.getElementById('imgZoomModal');
-  const zoomedImg = document.getElementById('zoomedImg');
+  const viewport = document.getElementById('zoomViewport');
+  const imgEl = document.getElementById('zoomedImg');
+  const badge = document.getElementById('zoomLevelBadge');
+  const zoomInBtn = document.getElementById('zoomInBtn');
+  const zoomOutBtn = document.getElementById('zoomOutBtn');
+  const zoomResetBtn = document.getElementById('zoomResetBtn');
   const closeBtn = document.getElementById('closeZoomBtn');
 
-  if (!modal || !zoomedImg || !closeBtn) return;
+  if (!modal || !viewport || !imgEl) return;
 
-  document.addEventListener('click', function (e) {
-    const img = e.target.closest('img');
-    if (!img) return;
-    // Abaikan ikon kecil seperti ikon 'G' jika tidak perlu di-zoom
-    if (img.closest('#imgZoomModal')) return;
+  let scale = 1;
+  let posX = 0;
+  let posY = 0;
 
-    zoomedImg.src = img.currentSrc || img.src;
-    zoomedImg.alt = img.alt || 'Gambar soal';
+  let isPanning = false;
+  let startX = 0;
+  let startY = 0;
+  let initialPinchDist = 0;
+  let initialPinchScale = 1;
+  let lastTapTime = 0;
+
+  function clamp(val, min, max) {
+    return Math.min(Math.max(val, min), max);
+  }
+
+  function applyTransform() {
+    if (scale <= 1) {
+      scale = 1;
+      posX = 0;
+      posY = 0;
+    }
+    imgEl.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+    if (badge) badge.textContent = `${scale.toFixed(1)}x`;
+  }
+
+  function resetTransform() {
+    scale = 1;
+    posX = 0;
+    posY = 0;
+    applyTransform();
+  }
+
+  function openModal(src, alt) {
+    imgEl.src = src;
+    imgEl.alt = alt || 'Gambar soal';
+    resetTransform();
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
-  });
+  }
 
   function closeModal() {
     modal.style.display = 'none';
-    zoomedImg.src = '';
+    imgEl.src = '';
+    resetTransform();
     document.body.style.overflow = '';
   }
 
-  closeBtn.addEventListener('click', closeModal);
-  modal.addEventListener('click', function (e) {
-    if (e.target === modal) closeModal();
+  function getDistance(t1, t2) {
+    const dx = t1.clientX - t2.clientX;
+    const dy = t1.clientY - t2.clientY;
+    return Math.hypot(dx, dy);
+  }
+
+  // Pasang petunjuk visual ("🔍 Ketuk untuk perbesar") pada gambar soal
+  function decorateQuestionImages() {
+    document.querySelectorAll('img').forEach(function (img) {
+      if (img.closest('#imgZoomModal')) return;
+      if (img.dataset.zoomDecorated === '1') return;
+
+      const width = img.offsetWidth || img.naturalWidth || 0;
+      const height = img.offsetHeight || img.naturalHeight || 0;
+      if (width < 60 || height < 60) return;
+
+      const parent = img.parentElement;
+      if (!parent) return;
+
+      if (getComputedStyle(parent).position === 'static') {
+        parent.style.position = 'relative';
+      }
+      img.style.cursor = 'pointer';
+      img.dataset.zoomDecorated = '1';
+
+      if (!parent.querySelector('.sd-zoom-badge')) {
+        const badgeHint = document.createElement('span');
+        badgeHint.className = 'sd-zoom-badge';
+        badgeHint.textContent = '🔍 Ketuk untuk perbesar';
+        badgeHint.style.cssText =
+          'position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,0.78);color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;pointer-events:none;z-index:2;';
+        parent.appendChild(badgeHint);
+      }
+    });
+  }
+
+  decorateQuestionImages();
+  window.addEventListener('load', decorateQuestionImages);
+
+  const observer = new MutationObserver(function () {
+    decorateQuestionImages();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  // Klik gambar di halaman soal
+  document.addEventListener('click', function (e) {
+    const targetImg = e.target.closest('img');
+    if (!targetImg) return;
+    if (targetImg.closest('#imgZoomModal')) return;
+    if (targetImg.offsetWidth < 36 && targetImg.offsetHeight < 36) return;
+
+    openModal(targetImg.currentSrc || targetImg.src, targetImg.alt);
+  });
+
+  // Tombol kontrol zoom
+  zoomInBtn?.addEventListener('click', function (e) {
+    e.stopPropagation();
+    scale = clamp(Number((scale + 0.5).toFixed(1)), 1, 4);
+    applyTransform();
+  });
+
+  zoomOutBtn?.addEventListener('click', function (e) {
+    e.stopPropagation();
+    scale = clamp(Number((scale - 0.5).toFixed(1)), 1, 4);
+    applyTransform();
+  });
+
+  zoomResetBtn?.addEventListener('click', function (e) {
+    e.stopPropagation();
+    resetTransform();
+  });
+
+  closeBtn?.addEventListener('click', function (e) {
+    e.stopPropagation();
+    closeModal();
+  });
+
+  // Klik area gelap di luar gambar untuk menutup
+  viewport.addEventListener('click', function (e) {
+    if (e.target === viewport && scale === 1) {
+      closeModal();
+    }
+  });
+
+  // Touch events: pinch 2 jari, pan 1 jari, double tap
+  viewport.addEventListener('touchstart', function (e) {
+    if (e.touches.length === 2) {
+      isPanning = false;
+      initialPinchDist = getDistance(e.touches[0], e.touches[1]);
+      initialPinchScale = scale;
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTime < 280) {
+        scale = scale > 1 ? 1 : 2;
+        if (scale === 1) {
+          posX = 0;
+          posY = 0;
+        }
+        applyTransform();
+        lastTapTime = 0;
+        return;
+      }
+      lastTapTime = now;
+
+      if (scale > 1) {
+        isPanning = true;
+        startX = e.touches[0].clientX - posX;
+        startY = e.touches[0].clientY - posY;
+      }
+    }
+  }, { passive: false });
+
+  viewport.addEventListener('touchmove', function (e) {
+    if (e.touches.length === 2 && initialPinchDist > 0) {
+      e.preventDefault();
+      const currentDist = getDistance(e.touches[0], e.touches[1]);
+      const nextScale = initialPinchScale * (currentDist / initialPinchDist);
+      scale = clamp(Number(nextScale.toFixed(2)), 1, 4);
+      applyTransform();
+    } else if (e.touches.length === 1 && isPanning && scale > 1) {
+      e.preventDefault();
+      const maxOffset = 220 * (scale - 1);
+      posX = clamp(e.touches[0].clientX - startX, -maxOffset, maxOffset);
+      posY = clamp(e.touches[0].clientY - startY, -maxOffset, maxOffset);
+      applyTransform();
+    }
+  }, { passive: false });
+
+  viewport.addEventListener('touchend', function (e) {
+    if (e.touches.length < 2) {
+      initialPinchDist = 0;
+    }
+    if (e.touches.length === 0) {
+      isPanning = false;
+    }
   });
 })();
 </script>
+
+  
 
   
 </body>
